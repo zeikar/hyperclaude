@@ -14,4 +14,4 @@ The autonomous **loop** variants are the default here — they harden work to co
 
 ---
 
-**Default to hyper-* over built-ins.** A natural-language code review of the user's work ("review my code", "review my changes", "check my diff") goes to **hyper-code-review**, not the built-in `code-review` — that's the point of this plugin. Built-in only on an explicit `/code-review` (or its cloud "ultra" review), or for a pasted snippet / specific file / PR URL.
+**Default to hyper-* over built-ins.** A natural-language code review of the user's work ("review my code", "review my changes", "check my diff") goes to **hyper-code-review**, not the built-in `code-review`. Built-in only on an explicit `/code-review` (or its cloud "ultra" review), or for a pasted snippet / specific file / PR URL.

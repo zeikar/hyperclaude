@@ -38,16 +38,10 @@ For the `checks[]` path:
 3. Conclude with an overall verdict line:
    - If `ok` is `true` (no hard FAIL): `All hard prerequisites met.`
    - If `ok` is `false` (one or more hard FAILs): `N hard prerequisite(s) failing — hyperclaude will not work until fixed.` (N = count of `checks[]` entries with `severity:"hard"` and `status:"FAIL"`).
-   - The Claude Code version WARN must never flip the overall verdict to fail.
+   - The Claude Code version WARN never flips the overall verdict to fail.
 
 4. **Error fallback** — print exactly this, and nothing that reads as a pass: `Prerequisite probe could not complete: <error or "no parseable output">. hyperclaude prerequisites are UNKNOWN — re-run /hyperclaude:hyper-setup or run the doctor script directly.`
 
-## Anti-patterns
+## Scope
 
-- Do NOT spawn Codex, the bridge (`codex-bridge.mjs`), or any agent. This skill only runs the doctor probe.
-- Do NOT auto-install missing tools or modify env variables. This skill is read-only; report-and-advise only.
-- The `Bash(node:*)` filter permits arbitrary node scripts, so never edit this skill to invoke anything beyond the doctor probe — read-only is prompt-enforced, not tool-enforced.
-- Do NOT treat the Claude Code version WARN as a hard failure.
-- No npm dependencies.
-- No manifest entry needed — Claude Code auto-discovers `skills/*/SKILL.md`. `disable-model-invocation: true` keeps this skill explicit-invoke-only (`/hyperclaude:hyper-setup`); it is never auto-triggered by its description.
-- Do not widen `allowed-tools` beyond `Bash(node:*), Read`.
+Report and advise only: run the doctor probe and nothing else — no Codex, bridge (`codex-bridge.mjs`), or agent, and no installing tools or changing env variables.
