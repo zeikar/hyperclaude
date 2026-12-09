@@ -16,15 +16,7 @@ Skip when:
 - The task is one step — dispatch the `implementer` agent directly (pass `run_in_background: false` for the result inline).
 - You want hands-on control over each plan / review round — use `/hyperclaude:hyper-plan` + `/hyperclaude:hyper-plan-review` manually.
 
-## Failure & recovery protocol — read first
-
-`${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` carries the shared cross-loop protocol: **Spawn contract**, **Reply transport**, **Correctives and transport failures**, **Shared anti-patterns**. `references/failure-protocol.md` (sibling of this file) is the plan-loop binding layer: it names this loop's reply shape (`WROTE: <path>`), the exact-path accept rule, the post-acceptance file/structure validation, the named reports, and what a transport failure preserves. `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md` decides who reviews and how the lead drives the Claude seat. Step 0 makes Reading all three mandatory before the loop starts.
-
-## Spawn & reply transport
-
-See `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` — **Spawn contract** for the `Agent` / `SendMessage` argument shapes, **Reply transport** for how each round's reply reaches the lead. Loop-specific bindings:
-
-- **Plan ownership:** the planner writes the canonical plan file itself via caller-directed write-file mode (its Step 2 prompt carries the exact resolved path). The lead never Writes or Reads the plan body on the normal path — it does only a quiet `ok`/`bad` structure check (plus, in the Claude seat, the task blocks a finding cites), and only Reads the body for human-facing failure diagnostics. Every write-file-mode reply (initial write, corrective redo, revise) is gated to `WROTE: <path>`-only (Step 3 accept rule).
+## Run-state
 
 The lead must retain the following run-state across turns:
 
@@ -38,7 +30,7 @@ The lead must retain the following run-state across turns:
 
 **Invocation argument:** $ARGUMENTS
 
-`$ARGUMENTS` is a **task description only**. There is NO existing-plan-path input mode — revision happens inside the loop. Resolution (mirrors stock `hyper-plan`):
+`$ARGUMENTS` is a **task description only**. There is no existing-plan-path input mode — revision happens inside the loop. Resolution (mirrors stock `hyper-plan`):
 
 - `$ARGUMENTS` non-empty → that is the task.
 - `$ARGUMENTS` empty → fall back to the newest `.hyperclaude/research/*.md` (its `task:` frontmatter), or the user's most recent build/implement intent in this conversation.
@@ -46,14 +38,14 @@ The lead must retain the following run-state across turns:
 
 ### Step 0 — Read the failure & recovery protocol
 
-Read all three files before spawning: `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` (the shared spawn + reply transport), `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md`, AND `references/failure-protocol.md` (sibling of this file — the plan-loop binding: reply shape, accept rule, validation stages, named reports, transport-failure declaration).
+Read all three before spawning: `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` (shared spawn contract, reply transport, correctives, transport failures), `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md` (who reviews, and how the lead drives the Claude seat), and `references/failure-protocol.md` (sibling of this file — this loop's reply shape, accept rule, validation stages, named reports, transport-failure declaration).
 
 ### Step 1 — Resolve task + slug + plan path
 
 Reuse the stock `hyper-plan` logic — see `skills/hyper-plan/SKILL.md` Steps 1–2; do not duplicate the rule text. In brief:
 
 1. Derive the canonical slug deterministically (lowercase, ASCII, alphanumerics + hyphen, first 5 words of the task joined by `-`). A task with no ASCII words gets an empty slug, per `hyper-plan` Step 1.
-2. Unless the slug is empty (it would match every other no-ASCII artifact), scan **all** `.hyperclaude/research/*.md` frontmatter `slug:` fields (the canonical key — not the filename). If one OR MORE equals the derived slug (there may be a Codex + Claude pair), treat ALL matching files as the linked research artifacts and inline the full contents of ALL of them as context in Step 2. The research file an empty `$ARGUMENTS` took its task from is always linked, whatever its slug.
+2. Unless the slug is empty (it would match every other no-ASCII artifact), scan **all** `.hyperclaude/research/*.md` frontmatter `slug:` fields (the canonical key — not the filename). If one or more equals the derived slug (there may be a Codex + Claude pair), treat all matching files as the linked research artifacts and inline the full contents of all of them as context in Step 2. The research file an empty `$ARGUMENTS` took its task from is always linked, whatever its slug.
 3. Resolve the plan path:
 
    ```bash
@@ -76,10 +68,10 @@ Agent({
 })
 ```
 
-The `prompt` string MUST contain:
+The `prompt` string contains:
 
 - **Task** — verbatim.
-- **Research context** — full contents of ALL matched research artifacts inline (there may be a Codex + Claude pair), if any were found in Step 1, each labelled with its exact repo path so the planner can cite it. Do not make the planner re-read them.
+- **Research context** — full contents of all matched research artifacts inline (there may be a Codex + Claude pair), if any were found in Step 1, each labelled with its exact repo path so the planner can cite it. Do not make the planner re-read them.
 - **Output format** — a multi-task plan with `## Task N: <title>` headings. Each task block: **Files to create / modify** (exact paths), **Steps** (`[ ]`-checkboxes, 2–5 min each), **Verification** (a command or observable change), **Commit message** (one line, conventional-commits). No frontmatter — plan body only; the skill owns the file name.
 - **Write-file mode** — the exact resolved plan path from Step 1, stated literally, with an explicit instruction: use the `Write` tool to write the full plan to THAT EXACT path yourself (never a different path, never a `-v2.md` sibling), then reply with exactly `WROTE: <that exact path>` as your FINAL TEXT and NOTHING else — no plan body, no summary of changes, no preamble. This applies identically to every later round's reply.
 - State that the planner stays live between rounds, will receive review feedback in later turns, and must retain its full planning context.
@@ -97,7 +89,7 @@ The lead never Writes the plan — the planner writes the canonical file itself 
 
 Read the reply from the spawn's `<result>` (on a later round, from that round's `<result>`).
 
-**Accept rule** — applies to EVERY planner reply in write-file mode (the initial write, any corrective redo, and every Step 6 revise): the trimmed reply must match `^WROTE: <exact resolved plan path from Step 1>\s*$`, where the path is the entire remaining string, verbatim. Any body echo, added prose, preamble, or a different path → corrective + escalation per `references/failure-protocol.md` (**Reply-contract correctives**).
+**Accept rule** — applies to every planner reply in write-file mode (the initial write, any corrective redo, and every Step 6 revise): the trimmed reply must match `^WROTE: <exact resolved plan path from Step 1>\s*$`, where the path is the entire remaining string, verbatim. Any body echo, added prose, preamble, or a different path → corrective + escalation per `references/failure-protocol.md` (**Reply-contract correctives**).
 
 **File check (only after the accept rule passes):** confirm the file is non-empty via the Bash tool:
 
@@ -134,18 +126,18 @@ On any non-`ok:true`, Bash timeout, or JSON parse failure → STOP with a named-
 
 ### Step 5 — Severity gate
 
-Read the artifact body and judge by **meaning**, not regex. Either seat's artifact carries `### Issues` with `- **Blocker** — …` / `- **Major** — …` / `- **Minor** — …` bullets plus `### Verdict` — but classify by meaning, not by the severity word the reviewer attached: a finding **blocks** if it concerns **plan-level correctness, wrong file paths, broken task ordering, unverifiable steps, or missing required behavior the implementer would inherit** (regardless of severity label). Pure **style / "consider X" / "could be slightly clearer" / vague nits do NOT block.**
+Read the artifact body and judge by **meaning**, not regex. Either seat's artifact carries `### Issues` with `- **Blocker** — …` / `- **Major** — …` / `- **Minor** — …` bullets plus `### Verdict` — but classify by meaning, not by the severity word the reviewer attached: a finding **blocks** if it concerns **plan-level correctness, wrong file paths, broken task ordering, unverifiable steps, or missing required behavior the implementer would inherit** (regardless of severity label). Pure **style / "consider X" / "could be slightly clearer" / vague nits do not block.**
 
 **Claude seat:** a blocking finding counts only once confirmed at its cited `file:line` per `reviewer-seat.md` **The lead verifies before acting** (for a plan citation, Read the `## Task` block(s) the claim spans, or Grep the plan for a claimed absence — never the whole plan).
 
 - Any blocking finding → revise (Step 6).
 - No blocking findings (style/nits only, or an approving verdict) → exit the loop and report (Step 8). Non-blocking findings are reported, never gating — and they stay out of a revise round even when one runs anyway, since every edit is reviewed again next round.
 
-**Conservative branch:** if severity cannot be confidently judged by meaning (no recognizable `### Issues` / `### Verdict` structure, truncated body, etc.) — do NOT assume "no blocking findings": instead STOP with a named-loop report (**"hyper-plan-loop unparseable review, iter N"**) surfacing the artifact path for manual triage.
+**Conservative branch:** if severity cannot be confidently judged by meaning (no recognizable `### Issues` / `### Verdict` structure, truncated body, etc.) — rather than assume "no blocking findings", STOP with a named-loop report (**"hyper-plan-loop unparseable review, iter N"**) surfacing the artifact path for manual triage.
 
 ### Step 6 — Revise via the live planner, then re-review
 
-First check the cap: if the iteration counter is already at the seat's cap (10 Codex / 3 Claude), do NOT send findings or revise — go directly to Step 7 (cap reached).
+First check the cap: if the iteration counter is already at the seat's cap (10 Codex / 3 Claude), skip sending findings — go directly to Step 7 (cap reached).
 
 The lead never Reads the plan body into its context here (that would reintroduce the token cost this skill is designed to avoid). Validation is filesystem-level only.
 
@@ -161,7 +153,7 @@ SendMessage({
 
 Read the reply from that round's `<result>`. A `SendMessage` that fails → STOP per the transport-failure declaration in `references/failure-protocol.md`.
 
-Do NOT re-send the task or research — the planner still holds that context.
+Leave out the task and research — the planner still holds that context.
 
 **Revise-validation** — every revise reply must pass, in order: (1) **accept rule** (Step 3) → (2) **structure `ok`/`bad` check**. The single-redo budget, corrective wording, and terminal STOP are specified in `references/failure-protocol.md` (**Revise-validation redo pipeline**) — follow it verbatim. The structure check is a one-liner that prints only `ok` or `bad`:
 
@@ -169,7 +161,7 @@ Do NOT re-send the task or research — the planner still holds that context.
 node -e 'try{process.stdout.write(/^##\s*Task\s/m.test(require("fs").readFileSync(process.argv[1],"utf8"))?"ok":"bad")}catch{process.stdout.write("bad")}' "<resolved plan path>"
 ```
 
-`bad` → corrective + terminal handling per that pipeline. On `ok`, increment the iteration counter and re-review in the run's seat, then loop back to Step 5. Never regenerate `review_brief_file` from the planner's just-revised plan (that would let the planner bless its own scope additions) — only a NEW user decision may update it.
+`bad` → corrective + terminal handling per that pipeline. On `ok`, increment the iteration counter and re-review in the run's seat, then loop back to Step 5.
 
 **Codex seat:** re-invoke the bridge via the Bash tool with **`run_in_background: true`** and `timeout: 7200000` (Step 4's reasons), reading that round's envelope from the output file the completion notification names. Same `review_brief_file`-gated `BRIEF_FILE` assignment + `--review-brief` token as Step 4 — per `${CLAUDE_PLUGIN_ROOT}/references/review-brief.md`'s two re-supply reasons (fallback survival on an `auto`→fresh fallback, and mid-loop updates), re-pass it on every round:
 
@@ -177,7 +169,7 @@ node -e 'try{process.stdout.write(/^##\s*Task\s/m.test(require("fs").readFileSyn
 node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-bridge.mjs" plan-review --plan-path "<same path>" --resume auto [--review-brief "$(cat "$BRIEF_FILE")"]
 ```
 
-`--plan-path` is REQUIRED on every iteration including resumes (`plan-review --resume auto` alone is invalid). Always pass `--resume auto` from iteration 2 onward. Re-parse per Step 4's JSON and failure rules.
+`--plan-path` goes on every iteration, resumes included (`plan-review --resume auto` alone is invalid); `--resume auto` from iteration 2 onward. Re-parse per Step 4's JSON and failure rules.
 
 **Claude seat:** mint a new artifact path (Step 4 bindings) and `SendMessage` to `reviewer_agent_id` per `reviewer-seat.md` **Later rounds**; its reply runs **Reply and validation**.
 
@@ -186,8 +178,6 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-bridge.mjs" plan-review --plan-path "<
 Cap at **10 total reviews (Codex seat) / 3 (Claude seat)**.
 
 On cap-reached, emit the named-loop report (**"hyper-plan-loop revise loop"**) directly, carrying the seat, the iterations consumed, the residual blocking findings from the latest review, the dropped findings (as in Step 8), and the plan path left in its latest revised state: the loop ran out of rounds before the reviewer stopped flagging plan-level correctness/path/ordering/missing-behavior issues. The plan path needs manual triage.
-
-(Cap is only reachable via Step 6, which only runs when the latest review had blocking findings — so cap-reached always means "blocking findings still open." A run whose review returns non-blocking-only at any iteration exits cleanly via Step 5 before the cap can trip.)
 
 ### Step 8 — Final report
 
@@ -201,13 +191,5 @@ Report:
 - Claude seat: the dropped findings (`reviewer-seat.md` **The lead verifies before acting**) and that its artifacts are not resumable.
 - **Next step:**
   - Clean exit (loop converged) → recommend: `Next step: /hyperclaude:hyper-implement <plan path>`.
-  - Cap-reached (blocking findings still open) → do NOT recommend implementation. Direct the user to inspect the plan path and decide whether to revise manually (via `/hyperclaude:hyper-plan` + `/hyperclaude:hyper-plan-review`) or re-run `/hyperclaude:hyper-plan-loop` with the original task description (this skill takes a task description, not an existing plan path).
+  - Cap-reached (blocking findings still open) → do not recommend implementation. Direct the user to inspect the plan path and decide whether to revise manually (via `/hyperclaude:hyper-plan` + `/hyperclaude:hyper-plan-review`) or re-run `/hyperclaude:hyper-plan-loop` with the original task description (this skill takes a task description, not an existing plan path).
 
-## Anti-patterns
-
-Cross-loop invariants (passing `name:` at spawn, re-spawning each round, seating a Claude reviewer outside the seat rule, inlining the shared contract): see `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` — **Shared anti-patterns**; the seat's own list is `reviewer-seat.md` **Anti-patterns**. Plan-loop-specific:
-
-- Reading the plan body into lead context each revise round, or accepting any non-`WROTE:` reply as success.
-- Writing `<plan>-v2.md` (or any) sibling files. Always overwrite the same plan path; `--resume` keys on it.
-- Treating non-blocking findings as revise targets. Step 5 classifies by **meaning** — style nits, vague "consider X" suggestions, and pure prose-polish do NOT block, regardless of what severity label the reviewer attached. Only plan-level correctness / wrong paths / broken ordering / unverifiable steps / missing required behavior gate the loop.
-- Restating `${CLAUDE_PLUGIN_ROOT}/references/review-brief.md`'s rules inside this SKILL.md instead of pointing at it; fabricating `review_brief_file` from the planner's plan prose; or letting a brief ask the reviewer to suppress correctness / security / data-loss findings.

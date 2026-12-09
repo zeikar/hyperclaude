@@ -16,16 +16,7 @@ Skip when:
 - The task is one step — use `/hyperclaude:hyper-implement` directly.
 - You want hands-on control over each implement / review round — use `/hyperclaude:hyper-implement` + `/hyperclaude:hyper-code-review` manually.
 
-## Failure & recovery protocol — read first
-
-`${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` carries the shared cross-loop protocol: **Spawn contract**, **Reply transport**, **Correctives and transport failures**, **Shared anti-patterns**. `references/failure-protocol.md` (sibling of this file) is the implement-loop binding layer: it names this loop's structured per-finding reply schema, the schema-gate accept rule, the semantic finding-map validation, the named reports, and what a transport failure preserves. `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md` decides who reviews and how the lead drives the Claude seat. Step 0 makes Reading all three mandatory before the loop starts.
-
-## Spawn & reply transport
-
-See `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` — **Spawn contract** for the `Agent` / `SendMessage` argument shapes, **Reply transport** for how each round's reply reaches the lead. Loop-specific bindings:
-
-- **Lazy spawn:** the fixer is spawned inside the first fix round (Step 5), not ahead of it. That spawn's prompt already carries round 1's blocking findings, so the spawn is itself a working round — it can mutate the tree.
-- **Fixer-reply ownership:** there is NO canonical output file — the fixer applies edits in place and its reply is the structured findings-map schema (`finding:` / `status:` / `files-changed:` / `verification:` / `notes:` per cited finding). The lead avoids reading full source bodies on the normal path, but MAY run scoped `git status` / `git diff --stat` / targeted file reads for validation and failure reporting.
+## Run-state
 
 The lead must retain the following run-state across turns:
 
@@ -43,7 +34,7 @@ The lead must retain the following run-state across turns:
 
 ### Step 0 — Read the failure & recovery protocol
 
-Read all three files before the loop starts: `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` (the shared spawn + reply transport), `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md`, AND `references/failure-protocol.md` (sibling of this file — the implement-loop binding: reply schema, accept rule, validation stages, named reports, transport-failure declaration).
+Read all four before the loop starts: `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` (shared spawn contract, reply transport, correctives, transport failures), `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md` (who reviews, and how the lead drives the Claude seat), `${CLAUDE_PLUGIN_ROOT}/references/findings-reply.md` (the fixer's reply schema, schema gate, and fix-validation redo pipeline), and `references/failure-protocol.md` (sibling of this file — this loop's agent role, named reports, transport-failure declaration).
 
 ### Step 1 — Resolve the plan path
 
@@ -65,11 +56,11 @@ The fixer is **not** spawned yet — it is spawned lazily in Step 5, on the firs
 
 Invoke the existing `hyper-implement` skill on the resolved plan path.
 
-**Nested-review boundary:** `skills/hyper-implement/SKILL.md` Step 4 ends with an optional final step: run `/hyperclaude:hyper-code-review`. Under `hyper-implement-loop`, the lead **MUST NOT perform** that optional `/hyperclaude:hyper-code-review` bullet — it is suppressed for this run. Step 3 below is the single authoritative first review of the full diff.
+**Nested-review boundary:** `skills/hyper-implement/SKILL.md` Step 4 ends with an optional final step: run `/hyperclaude:hyper-code-review`. Under `hyper-implement-loop` the lead skips that bullet — Step 3 below is the single authoritative first review of the full diff.
 
 **If `hyper-implement` fails or aborts** (no usable implementation): nothing has been spawned yet, so there is no agent state to account for — STOP, surfacing the `hyper-implement` failure verbatim. The partial working tree is left as-is for manual triage.
 
-The loop begins AFTER `hyper-implement` finishes its task loop + final acceptance (smoke/tests), with the optional code-review bullet suppressed.
+The loop begins after `hyper-implement` finishes its task loop + final acceptance (smoke/tests).
 
 ### Step 3 — Code-review iteration 1 (fresh)
 
@@ -77,7 +68,7 @@ The loop begins AFTER `hyper-implement` finishes its task loop + final acceptanc
 
 **Seat the reviewer** per `${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md` **Decide the seat** — here, once `hyper-implement` has finished, so the reading is current. Either seat reviews the *effective worktree vs main* — commits since `main` plus staged, unstaged, and untracked changes, read from the live tree — so the fixer's uncommitted edits are in scope every round and no per-round commit is needed.
 
-**Codex seat.** `--base main` names that target on every round (never `--commit <sha>`).
+**Codex seat.** `--base main` names that target on every round, never `--commit <sha>` (a changing SHA would break `--resume` identity). The review brief is this loop's context channel; it composes no `--background`.
 
 Invoke via the Bash tool with `timeout: 600000`. If `review_brief_file` is non-null, assign it to `BRIEF_FILE` per the shell-safety recipe in `${CLAUDE_PLUGIN_ROOT}/references/review-brief.md` and append `--review-brief "$(cat "$BRIEF_FILE")"`; omit both when `review_brief_file` is `null`:
 
@@ -103,7 +94,7 @@ End the turn. Until the reply lands — this round and every later one — leave
 
 ### Step 4 — Severity gate
 
-Read the artifact body and judge by **meaning**, not regex. Either seat's artifact carries `### Findings` (Blocker/Major/Minor bullets) then `### Verdict` — but still classify by meaning, not by the severity label the reviewer assigned: a finding **blocks** if it concerns **correctness, data loss, security, a broken build/tests, a regression, or missing required behavior**. Pure **style / nits / opinions do NOT block**, and neither does a finding labelled **Minor** about wording nothing executes — a comment, docstring, doc, or message text (the one place the label counts).
+Read the artifact body and judge by **meaning**, not regex. Either seat's artifact carries `### Findings` (Blocker/Major/Minor bullets) then `### Verdict` — but still classify by meaning, not by the severity label the reviewer assigned: a finding **blocks** if it concerns **correctness, data loss, security, a broken build/tests, a regression, or missing required behavior**. Pure **style / nits / opinions do not block**, and neither does a finding labelled **Minor** about wording nothing executes — a comment, docstring, doc, or message text (the one place the label counts).
 
 **Claude seat:** a blocking finding counts only once confirmed at its cited `file:line` per `reviewer-seat.md` **The lead verifies before acting** (Grep for a claimed absence).
 
@@ -114,7 +105,7 @@ Read the artifact body and judge by **meaning**, not regex. Either seat's artifa
 
 ### Step 5 — Fix via the fixer, then re-review
 
-First check the cap: if the iteration counter is already at the seat's cap (6 Codex / 3 Claude), do NOT send findings or fix — go directly to Step 6 (cap reached).
+First check the cap: if the iteration counter is already at the seat's cap (6 Codex / 3 Claude), skip sending findings — go directly to Step 6 (cap reached).
 
 The round's blocking findings (Claude seat: the confirmed ones) go to the fixer.
 
@@ -127,7 +118,7 @@ Agent({
 })
 ```
 
-The `prompt` string MUST contain:
+The `prompt` string contains:
 
 - **Role framing** — you are the fixer for this hyper-implement-loop run; your job is to apply code-review findings to the working tree in targeted, minimal fixes.
 - **This round's findings** — the verbatim blocking findings, the relevant verdict direction, and the code-review artifact path.
@@ -148,15 +139,15 @@ Failure handling — `hyper-implement` has already committed the implementation 
 SendMessage({
   to: "<agent_id>",
   summary: "Fix blocking review findings",
-  message: "<verbatim blocking findings + relevant verdict direction + the code-review artifact path; instruct: re-read current diff/files, fix ONLY these findings, run relevant verification, reply with the structured per-finding schema as your final text>"
+  message: "<verbatim blocking findings + relevant verdict direction + the code-review artifact path; instruct: re-read current diff/files, fix only these findings, run relevant verification, reply with the structured per-finding schema as your final text>"
 })
 ```
 
 **Reading the reply** — round 1's reply is the spawn task's `<result>`; every later round's is that round's `<result>`. A `SendMessage` to the fixer that fails → STOP per the transport-failure declaration in `references/failure-protocol.md`.
 
-Do NOT re-send the plan or task — the fixer still holds that context.
+Leave out the plan and task — the fixer still holds that context.
 
-**Fix-validation pipeline** (per `references/failure-protocol.md` — **Fix-validation redo pipeline**): (1) **structured-schema reply gate** (schema requirements in that file's **Binding declarations**) → (2) **semantic finding-map check** (every cited blocking finding maps to `status: fixed` OR `status: not-applicable` with a non-empty `notes:` reason). **No git-state / no-op gate.** Each stage has its OWN one-redo budget — a schema-gate failure escalates (after its one corrective) to **"hyper-implement-loop reply-contract failure"**; a semantic-finding-map failure escalates (after its own one corrective redo, which re-enters the pipeline from the schema gate) to **"hyper-implement-loop fixer format, iter N"**. Follow that file's corrective and redo-pipeline sections verbatim.
+**Fix-validation:** run every fixer reply through `findings-reply.md` **Fix-validation redo pipeline** (schema gate → semantic finding-map check), escalating to this loop's reports in `references/failure-protocol.md`.
 
 On pass, increment the iteration counter and re-review in the run's seat, append the artifact path to `reviewArtifacts[]`, then loop back to Step 4.
 
@@ -166,7 +157,7 @@ On pass, increment the iteration counter and re-review in the run's seat, append
 node "${CLAUDE_PLUGIN_ROOT}/scripts/codex-bridge.mjs" code-review --base main --resume auto [--review-brief "$(cat "$BRIEF_FILE")"]
 ```
 
-Always pass `--resume auto` from iteration 2 onward; `--base main` is REQUIRED on every iteration; `--commit <sha>` is FORBIDDEN. Re-parse per Step 3's strict-JSON and failure rules; a `resume-failed`/`fallback` `resumeStatus` is still a valid round — record it for Step 7.
+Pass `--resume auto` from iteration 2 onward, on the same `--base main` target. Re-parse per Step 3's strict-JSON and failure rules; a `resume-failed`/`fallback` `resumeStatus` is still a valid round — record it for Step 7.
 
 **Claude seat:** mint a new artifact path (Step 3 bindings) and `SendMessage` to `reviewer_agent_id` per `reviewer-seat.md` **Later rounds**, then end the turn; its reply runs **Reply and validation**.
 
@@ -180,7 +171,7 @@ On cap-reached with blocking findings still open, emit the named-loop report (**
 
 Reached only on Step 4's clean (no-blocking) exit — cap-reached and failure STOPs emit their own reports and never arrive here.
 
-**Convergence commit.** The lead commits its uncommitted fix edits **once** on the current feature branch — the fixer never commits (invariant). This only has anything to stage when a fixer actually ran; a clean first review spawned none, and the `SKIP: no fix edits to commit` branch below covers that case. The fixer is at rest (idle since its last reply) and the lead sends it nothing during the git ops, so it performs no concurrent edits. `git add -A` carries the same scoping as hyper-implement's per-task commit (clean-tree preflight + gitignored `.hyperclaude/`); if autonomous verification left unrelated untracked files they ride in too — same exposure as hyper-implement, so eyeball the diff before pushing. This is the loop's ONLY commit; its subject names the seat:
+**Convergence commit.** The lead commits its uncommitted fix edits **once** on the current feature branch — the fixer never commits (invariant). This only has anything to stage when a fixer actually ran; a clean first review spawned none, and the `SKIP: no fix edits to commit` branch below covers that case. The fixer is at rest (idle since its last reply) and the lead sends it nothing during the git ops, so it performs no concurrent edits. `git add -A` carries the same scoping as hyper-implement's per-task commit (clean-tree preflight + gitignored `.hyperclaude/`); if autonomous verification left unrelated untracked files they ride in too — same exposure as hyper-implement, so eyeball the diff before pushing. This is the loop's only commit; its subject names the seat:
 
 ```bash
 git add -A
@@ -191,9 +182,9 @@ else
 fi
 ```
 
-Report the **actual** git outcome (never assume success): the commit SHA + clean tree on success; the skip note if nothing was staged; or — if `git commit` failed (pre-commit hook, signing, author config) — surface its stderr + `git status --short` and do NOT claim the branch is ready to push. Then report:
+Report the **actual** git outcome (never assume success): the commit SHA + clean tree on success; the skip note if nothing was staged; or — if `git commit` failed (pre-commit hook, signing, author config) — surface its stderr + `git status --short` and do not claim the branch is ready to push. Then report:
 
-- All `reviewArtifacts[]` paths (not just the latest; NO plan/slug — release-level slug only).
+- All `reviewArtifacts[]` paths (not just the latest; no plan/slug — release-level slug only).
 - The `Reviewer seat:` line from Step 3, and review iterations consumed.
 - The final review verdict.
 - Residual non-blocking findings (informational, never gating).
@@ -202,11 +193,3 @@ Report the **actual** git outcome (never assume success): the commit SHA + clean
 - Any `resume-failed` / `fallback` rounds noted.
 - Branch / working-tree state: `hyper-implement` committed each task on the feature branch it created/used (`hyper/<slug>` when started from `main`/`master`); on clean convergence the lead committed the fixer's fix edits in one `fix(review):` commit on top (working tree now clean — or no fix edits to commit). Nothing was pushed. Next step: push the branch when ready.
 
-## Anti-patterns
-
-Cross-loop invariants (passing `name:` at spawn, re-spawning each round, seating a Claude reviewer outside the seat rule, inlining the shared contract): see `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` — **Shared anti-patterns**; the seat's own list is `reviewer-seat.md` **Anti-patterns**. Full list also in `references/failure-protocol.md` — **Anti-patterns (implement-loop specific)**. Implement-loop-specific:
-
-- Committing or pushing from the fixer, or letting the fixer invoke codex or `scripts/codex-bridge.mjs`.
-- Using `--commit <sha>` as the diff target, or omitting `--base main` on any iteration (Codex seat). `--base main` is the fixed target for all code-review invocations.
-- Reasserting a git-state / no-op gate. A stuck or no-change fixer is bounded by the Step 6 cap — a separate no-op detection path is an anti-pattern.
-- Fabricating `review_brief_file` from plan prose; or letting a brief ask the reviewer to suppress correctness / security / data-loss findings. Also: composing `--background` in this loop — the review brief is this loop's context channel, `--background` is never composed here.

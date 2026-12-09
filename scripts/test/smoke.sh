@@ -344,6 +344,7 @@ for f in \
   skills/hyper-docs-loop/SKILL.md \
   skills/hyper-docs-loop/references/failure-protocol.md \
   references/reviewer-seat.md \
+  references/findings-reply.md \
   agents/documenter.md \
   agents/fixer.md \
   agents/implementer.md \
@@ -634,10 +635,10 @@ else
   miss "hyper-plan-loop failure-protocol.md: legacy 'Treating an actionable Minor' anti-pattern still present"
 fi
 
-if grep -q "Treating non-blocking findings as revise targets" "$fp_file" 2>/dev/null; then
-  ok "hyper-plan-loop failure-protocol.md: new 'Treating non-blocking findings as revise targets' anti-pattern present"
+if grep -q "Non-blocking findings are reported, never gating" "$skill_file" 2>/dev/null; then
+  ok "hyper-plan-loop SKILL.md: Step 5 non-blocking-findings rule present (never revise targets)"
 else
-  miss "hyper-plan-loop failure-protocol.md: new 'Treating non-blocking findings as revise targets' anti-pattern missing"
+  miss "hyper-plan-loop SKILL.md: Step 5 non-blocking-findings rule missing"
 fi
 
 # Both plan-review turns must be backgrounded: this loop's measured review
@@ -727,6 +728,12 @@ else
   miss "hyper-implement-loop SKILL.md: does not reference shared reviewer-seat protocol"
 fi
 
+if grep -q '\${CLAUDE_PLUGIN_ROOT}/references/findings-reply.md' "$il_skill" 2>/dev/null; then
+  ok "hyper-implement-loop SKILL.md: references shared findings-reply protocol"
+else
+  miss "hyper-implement-loop SKILL.md: does not reference shared findings-reply protocol"
+fi
+
 echo
 echo "==> hyper-docs-loop shared loop-protocol reference"
 
@@ -742,6 +749,18 @@ if grep -q '\${CLAUDE_PLUGIN_ROOT}/references/reviewer-seat.md' "$dl_skill" 2>/d
   ok "hyper-docs-loop SKILL.md: references shared reviewer-seat protocol"
 else
   miss "hyper-docs-loop SKILL.md: does not reference shared reviewer-seat protocol"
+fi
+
+if grep -q '\${CLAUDE_PLUGIN_ROOT}/references/findings-reply.md' "$dl_skill" 2>/dev/null; then
+  ok "hyper-docs-loop SKILL.md: references shared findings-reply protocol"
+else
+  miss "hyper-docs-loop SKILL.md: does not reference shared findings-reply protocol"
+fi
+
+if grep -q 'files-changed:' references/findings-reply.md 2>/dev/null; then
+  ok "references/findings-reply.md: carries the reply schema (files-changed:)"
+else
+  miss "references/findings-reply.md: reply schema (files-changed:) missing"
 fi
 
 echo
@@ -795,7 +814,8 @@ for f in \
   skills/hyper-docs-loop/SKILL.md \
   skills/hyper-docs-loop/references/failure-protocol.md \
   references/loop-protocol.md \
-  references/reviewer-seat.md
+  references/reviewer-seat.md \
+  references/findings-reply.md
 do
   if ! grep -qE 'AGENT_TEAMS|\[DEGRADE\]|shutdown_request|request_id_counter|solicit_sent_at|teammate_name|request-id:' "$f" 2>/dev/null; then
     ok "$f: no agent-teams machinery tokens (AGENT_TEAMS/[DEGRADE]/shutdown_request/counters/teammate_name/request-id:)"
