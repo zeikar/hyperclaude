@@ -81,19 +81,18 @@ For EACH task in order:
 
 1. **Implementer.** Dispatch via the Agent tool. Prefer `subagent_type: hyperclaude:implementer`, **`run_in_background: false`** (spec review in Step 3.2 gates on this result). Prompt MUST include:
    - The full task text (paste it; do not make the subagent re-read the plan file).
-   - Project context: where this fits, recent commits, base SHA before this task.
+   - Project context: where this fits, recent commits.
    - Global constraints from the plan's preamble (zero deps, sandbox invariant, naming traps, etc.).
-   - A self-review checklist before reporting back.
-   - Expected report format: status (DONE / DONE_WITH_CONCERNS / BLOCKED / NEEDS_CONTEXT), files changed, test counts. (No commit SHA — the implementer never commits; the lead commits in step 6 after both reviews pass and records the SHA.)
+   - Expected report format: status (DONE, or BLOCKED with the reason — e.g. the plan is wrong), files changed, test counts. (No commit SHA — the implementer never commits; the lead commits in step 6 after both reviews pass and records the SHA.)
 
 2. **Spec compliance review.** Once implementer reports DONE, dispatch a fresh **general-purpose** subagent (NOT the verifier — verifier runs tests, doesn't compare to spec), **`run_in_background: false`** (its verdict gates the fix loop and Step 3.3). Prompt:
    - The full task text.
    - The implementer's report (verbatim).
-   - The git SHA range (`<base>..<head>`).
+   - Where the change is: uncommitted in the working tree (`git status`, `git diff HEAD`, plus the untracked files `git status` lists). The task started from a clean tree, so that is exactly this task's work.
    - Instruction: read the actual code; don't trust the report. Look for missing requirements AND unrequested extras.
    - Expected outcome: ✅ compliant, or ❌ with specific file:line issues.
 
-   If issues found → re-dispatch the implementer with the fix list, **`run_in_background: false`** (synchronous so re-review sees the fixed tree) → re-review. Loop until ✅.
+   If issues found → re-dispatch the implementer with the fix list, **`run_in_background: false`** (synchronous so re-review sees the fixed tree) → re-review, until ✅ — at most 3 fix rounds. Issues still open after the third → STOP the run with the task uncommitted and report them; a re-run needs that work committed, stashed, or discarded first (the clean-tree preflight).
 
 3. **Code quality review.** After spec ✅, dispatch another fresh general-purpose subagent, **`run_in_background: false`** (its approval gates the commit in Step 3.6). Focus on:
    - Clarity (names, decomposition, file responsibility).
@@ -102,7 +101,7 @@ For EACH task in order:
    - Consistency with existing codebase style.
    - Severity-tagged issues: Critical / Important / Minor.
 
-   Loop until reviewer approves (Minor-only is acceptable; Critical/Important must be fixed).
+   Point it at the change the same way as Step 3.2. Fix and re-review until the reviewer approves (Minor-only is acceptable; Critical/Important must be fixed), with the same 3-round cap and STOP as Step 3.2.
 
 4. **Verifier — when tests or build steps changed.** If the task added or modified test files (`tests/**`, `*.test.*`, `*.spec.*`) or build/CI configuration (`package.json` scripts, smoke script, CI workflow), dispatch `subagent_type: hyperclaude:verifier`, **`run_in_background: false`** (its PASS/FAIL gates the commit). Verifier runs the project's tests, build, and lint and reports PASS / PARTIAL / FAIL with verbatim output. Verifier never modifies files. Skip the verifier when the task didn't touch tests or build inputs — the spec/quality reviews above already cover code correctness.
 
@@ -145,7 +144,7 @@ After all tasks:
   fi
   ```
 
-  The guard compares resolved parent dirs, so a path under `plans/done/` or `plans/<subdir>/` (or any external dir) is left alone — only a true `.hyperclaude/plans/<file>.md` plan moves. Both the Step 1 newest-plan auto-pick (`*.md` is non-recursive) and the SessionStart snapshot ignore the `done/` subdir for free, so an executed plan stops being surfaced as the "Active plan". Skip the archive on any early STOP before completion (BLOCKED, ambiguity, red acceptance) — leave the plan in `.hyperclaude/plans/` so a resumed run can pick it up. Only `plans/` is archived; `research/` and `*-reviews/` stay put (the snapshot shows newest-only, and `--resume` depends on prior review artifacts remaining in place).
+  The guard compares resolved parent dirs, so a path under `plans/done/` or `plans/<subdir>/` (or any external dir) is left alone — only a true `.hyperclaude/plans/<file>.md` plan moves. Both the Step 1 newest-plan auto-pick (`*.md` is non-recursive) and the SessionStart snapshot ignore the `done/` subdir for free, so an executed plan stops being surfaced as the "Active plan". Skip the archive on any early STOP before completion (BLOCKED, ambiguity, a fix-loop cap, red acceptance) — leave the plan in `.hyperclaude/plans/` so a resumed run can pick it up. Only `plans/` is archived; `research/` and `*-reviews/` stay put (the snapshot shows newest-only, and `--resume` depends on prior review artifacts remaining in place).
 - Report the feature branch name, the per-task commit SHAs (and any "no file changes" skips), and the archived plan path. Do NOT push the branch — pushing stays a user action.
 
 ## Rules
@@ -153,8 +152,8 @@ After all tasks:
 - **Fresh subagent per task.** Don't reuse implementer subagents across tasks — context pollution kills focus.
 - **Two reviews per task.** Spec compliance FIRST (catches scope drift), then code quality (catches style/clarity). Skipping either means you'll ship bugs.
 - **Don't trust implementer self-reports.** Reviewers must read the actual code.
-- **Fix loops are mandatory.** Reviewer ❌ → implementer fixes → re-review. No "close enough."
-- **Continuous execution.** Don't pause to ask the user between tasks — execute the whole plan. Stop only on BLOCKED, genuine ambiguity, or all tasks done.
+- **Fix loops are mandatory, and capped.** Reviewer ❌ → implementer fixes → re-review, up to 3 rounds per review; past that, stop and hand the open issues to the user rather than looping.
+- **Continuous execution.** Don't pause to ask the user between tasks — execute the whole plan. Stop only on BLOCKED, genuine ambiguity, a fix-loop cap, or all tasks done.
 - **The lead commits, not the implementer.** Per-task commit happens in Step 3.6 after both reviews pass — never inside the implementer subagent (it stays commit-free per [agents/implementer.md](../../agents/implementer.md)).
 - **Feature branch, never the default branch.** Step 2.5 creates/uses `hyper/<slug>` when on `main`/`master`; per-task commits never land on the protected default branch.
 - **Never push.** Branch creation, per-task commits, and any tag are all LOCAL. Pushes are user actions. The skill creates a tag locally only if the plan says to.

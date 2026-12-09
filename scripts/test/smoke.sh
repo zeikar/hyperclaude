@@ -355,34 +355,10 @@ for f in \
   hooks/session-start-reminder.mjs \
   hooks/stamp-artifact.mjs \
   skills/hyper-setup/SKILL.md \
-  scripts/setup-doctor.mjs \
-  scripts/memory/extract.mjs \
-  skills/hyper-memory/SKILL.md \
-  skills/hyper-recap/SKILL.md
+  scripts/setup-doctor.mjs
 do
   if [ -f "$f" ]; then ok "$f"; else miss "$f missing"; fi
 done
-
-echo
-echo "==> hyper-memory extract dry-run"
-if node --check scripts/memory/extract.mjs 2>/dev/null; then
-  ok "node --check scripts/memory/extract.mjs"
-else
-  miss "scripts/memory/extract.mjs has syntax errors"
-fi
-
-if out=$(node scripts/memory/extract.mjs --dry-run 2>&1); then
-  if printf '%s' "$out" | node -e '
-    const j = JSON.parse(require("fs").readFileSync(0,"utf8"));
-    process.exit(j.ok === true && typeof j.scanned === "number" && j.written === 0 ? 0 : 1);
-  '; then
-    ok "hyper-memory extract --dry-run produces expected JSON (ok, scanned numeric, written 0)"
-  else
-    miss "hyper-memory extract --dry-run JSON shape unexpected: $out"
-  fi
-else
-  miss "hyper-memory extract --dry-run failed: $out"
-fi
 
 echo
 echo "==> SessionStart hook"
@@ -924,28 +900,6 @@ exercise after `git tag -a vX.Y.Z`, not a pre-tag gate:
      Verify a second artifact appears with codex-resume-status: resumed
      and codex-resumed-from populated.
 
-  5b. With a completed cycle present (a plans/done/ entry), run:
-       /hyperclaude:hyper-recap
-     Verify it recaps the newest plans/done/ plan and writes
-     .hyperclaude/recaps/<timestamp>[-<slug>].md with `mode: recap`, a
-     `context: live|artifacts-only` marker, a double-quoted `plan:`
-     value, and a hook-stamped `plugin-version` line, and that the run
-     REPORTS the exact written `.hyperclaude/recaps/<...>.md` path
-     (collision suffix included).
-     Then, with plans/done/ temporarily emptied (move entries aside),
-     run again: verify it reports "nothing to recap" (stating the
-     reason and claiming NO path) and writes nothing.
-     Then create a timestamp-only done-plan fixture
-     (.hyperclaude/plans/done/<YYYYMMDD-HHMM>.md) and run
-     /hyperclaude:hyper-recap: verify a timestamp-only recap filename
-     (no dangling `-`), a bare empty `slug: `, and skipped
-     research/spec linkage.
-     Then create a collision-suffixed fixture
-     (<timestamp>-<slug>-2.md) and run again: verify research/spec
-     linkage is marked unavailable, not matched to the un-suffixed
-     slug.
-     Confirm NO Codex spawn and NO agent dispatch throughout.
-
   6. Run:
        /hyperclaude:hyper-docs-sync uncommitted
      Verify mapping read, doc updates dispatched, summary reported.
@@ -1023,17 +977,6 @@ exercise after `git tag -a vX.Y.Z`, not a pre-tag gate:
      clean-exit "Next step: /hyperclaude:hyper-implement <plan path>"
      recommendation is suppressed (implement already ran in Step 3) so
      the surfaced next-step is the implement-loop's own guidance.
-     On a clean composed exit (plan-loop clean AND implement-loop
-     Step-7 `fix(review):` convergence commit succeeded/skipped with a
-     clean tree), verify hyper-auto invokes /hyperclaude:hyper-recap
-     with the canonical plan path (NOT no-arg) BEFORE its final report,
-     that the report carries the actual written recap path, and that
-     the implement-loop's recap-recommendation bullet is no longer
-     relayed. On a FAILED Step-7 convergence commit, verify NO recap
-     file is written, the report makes no recap-path claim, it emits
-     the explicit `auto-recap skipped (<reason>)` line, and it does NOT
-     relay the standalone recommendation. On either loop's cap/failure,
-     verify no recap runs.
 
   11. Run (in a fresh Claude Code session):
        /hyperclaude:hyper-setup

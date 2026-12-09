@@ -34,7 +34,7 @@ One gesture, end-to-end:
 /hyperclaude:hyper-auto add OAuth login to the API
 ```
 
-`hyper-auto` chains `hyper-plan-loop → hyper-implement-loop`. Claude plans, Codex critiques the plan until no blockers remain, Claude implements, Codex code-reviews until no blocking findings remain (style/nits are reported, never gating) — all hands-off, with each loop seating its own reviewer as above. A clean composed exit closes with an auto-run `hyper-recap` write-up (Claude-only, no Codex). It's not a new layer, just composition over the two loops, so the same gates and artifacts apply.
+`hyper-auto` chains `hyper-plan-loop → hyper-implement-loop`. Claude plans, Codex critiques the plan until no blockers remain, Claude implements, Codex code-reviews until no blocking findings remain (style/nits are reported, never gating) — all hands-off, with each loop seating its own reviewer as above. It's not a new layer, just composition over the two loops, so the same gates and artifacts apply.
 
 ## Architecture
 
@@ -55,7 +55,7 @@ One gesture, end-to-end:
                     │
                     ▼
    .hyperclaude/{specs,research,plans,epics,
-                 plan-reviews,code-reviews,docs-reviews,recaps}/
+                 plan-reviews,code-reviews,docs-reviews}/
 
 Hooks — SessionStart reminder, fires independently
 ```
@@ -97,10 +97,6 @@ External dependencies: Claude Code plugin runtime, `codex-cli >= 0.130.0` with t
    /hyperclaude:hyper-implement-loop <plan path>             # implement → code-review → fix, looped
    /hyperclaude:hyper-docs-loop                              # docs → review → fix, looped (default: docs/)
    /hyperclaude:hyper-auto add OAuth login to the API        # plan-loop → implement-loop, end-to-end
-
-   # On-demand, outside the cycle:
-   /hyperclaude:hyper-memory                                 # mine .hyperclaude/ artifacts for repo-local knowledge candidates
-   /hyperclaude:hyper-recap                                  # write a human-readable recap of the last completed cycle (also auto-run by hyper-auto on a clean exit)
    ```
 
 ## Documentation

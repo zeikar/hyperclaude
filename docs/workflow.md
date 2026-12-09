@@ -94,13 +94,13 @@ For each `## Task N:` in the plan, this skill:
 
 These dispatches — the initial per-task dispatches above and any inline fix-loop re-dispatch — run synchronously (`run_in_background: false`) so each gate blocks on the prior agent's result; see [decisions.md](decisions.md) for why the pin is required.
 
-Fix loops happen inline — reviewer ❌ → implementer fixes → re-review. The skill does not pause for user input between tasks; it executes the whole plan. On full completion (all tasks executed + acceptance green) it archives the executed plan to `.hyperclaude/plans/done/`, so a finished plan stops surfacing as the SessionStart "Active plan". Archival means "plan implemented" — it's independent of code-review findings (those are downstream hardening) and applies under `hyper-implement-loop` too.
+Fix loops happen inline — reviewer ❌ → implementer fixes → re-review, up to 3 rounds per review before the run stops with the open issues. The skill does not pause for user input between tasks; it executes the whole plan. On full completion (all tasks executed + acceptance green) it archives the executed plan to `.hyperclaude/plans/done/`, so a finished plan stops surfacing as the SessionStart "Active plan". Archival means "plan implemented" — it's independent of code-review findings (those are downstream hardening) and applies under `hyper-implement-loop` too.
 
 When to skip the skill: one-step plans (just dispatch `implementer` directly with `run_in_background: false`), tightly-coupled tasks that benefit from shared context, or fast prototyping.
 
 **Autonomous alternative:** `/hyperclaude:hyper-implement-loop` combines steps 4–5 into a single gesture — it runs `hyper-implement` to completion (boundary A; hyper-implement's own optional final code-review is suppressed so the loop's first review is the single authoritative one), has the diff reviewed in the run's seat (Codex `code-review --base main` via the bridge, or the `reviewer` agent), and spawns the `fixer` agent (no `name:`) only on the first round that carries blocking findings — a run whose first review is clean spawns no fixer at all, and spawning earlier buys no context anyway (hyper-implement builds with its own fresh subagents the fixer never observes). Later rounds send blocking findings to the `agentId` that spawn returned and read the reply from that round's notification `<result>`, repeating until no blocking findings remain or the 6-review cap is hit (3 in the Claude seat). On clean convergence the lead commits the fixer's fix edits once (`fix(review): …`) so the tree ends clean (cap-reached leaves them uncommitted). If the loop STOPs after `hyper-implement` has committed, the implementation is preserved and reported rather than rolled back. Both `hyper-implement` + `hyper-code-review` and `hyper-implement-loop` are available; use whichever fits your workflow. (Implementation note: `hyper-implement-loop`'s lead↔fixer spawn and reply transport is bound to the shared `${CLAUDE_PLUGIN_ROOT}/references/loop-protocol.md` base — same shared file `hyper-plan-loop` uses. The fixer's structured per-finding reply schema is loop-injected via the Step 5 spawn prompt, not encoded in `agents/fixer.md`. Invisible at the user-facing cycle level.)
 
-**Full-chain alternative:** `/hyperclaude:hyper-auto <task>` chains steps 2–3 (plan-loop) into steps 4–5 (implement-loop) in one gesture — it runs `hyper-plan-loop` to terminal state, branches on the result (clean exit proceeds; cap-reached with blocking findings still open / any other terminal failure stops without entering the implement phase, so the implement budget is never spent on a plan with unresolved blocking findings), then runs `hyper-implement-loop` against the canonical plan path. On a clean composed exit the chain closes by auto-running `hyper-recap` on the canonical plan path (Claude-only, no Codex) and reporting the written recap path in the final report; a failed-convergence (non-clean) exit at the implement-loop's Step 7 instead emits an explicit "auto-recap skipped" note — the manual recommendation is not relayed. Use when you want plan-harden + implement-harden without manually invoking each.
+**Full-chain alternative:** `/hyperclaude:hyper-auto <task>` chains steps 2–3 (plan-loop) into steps 4–5 (implement-loop) in one gesture — it runs `hyper-plan-loop` to terminal state, branches on the result (clean exit proceeds; cap-reached with blocking findings still open / any other terminal failure stops without entering the implement phase, so the implement budget is never spent on a plan with unresolved blocking findings), then runs `hyper-implement-loop` against the canonical plan path. Use when you want plan-harden + implement-harden without manually invoking each.
 
 ## 5. Code review — Codex critiques the diff
 
@@ -235,22 +235,6 @@ git push origin main v0.X.Y
 ```
 
 Driven by an explicit release request — when the user asks to release, run the flow end to end (see Release flow in [CLAUDE.md](../CLAUDE.md)). The autonomous `hyper-implement` executor is the exception: during plan execution it commits each task on a feature branch (`hyper/<slug>`, created when started from `main`/`master`) and creates a local tag only if the plan's final task says to — it never pushes the branch or the tag.
-
-## On-demand: memory — extract durable repo-local knowledge
-
-```
-/hyperclaude:hyper-memory
-```
-
-Not part of the numbered research → ship cycle above — `hyper-memory` runs on demand, whenever a batch of work has accumulated in `.hyperclaude/` (several archived plans, plan-reviews, research artifacts) and it's worth mining for durable knowledge. Orchestration-only — no Codex. It scans `plans/done/`, `plan-reviews/` (ship-as-is verdicts), and `research/`, and writes one evidence-anchored candidate markdown file per deterministic copy-based span to `.hyperclaude/memory/candidates/`. Humans curate: promote (add a live `anchors:` repo path, then `mv` to `.hyperclaude/memory/promoted/`) or reject (`rm`). v1 is extraction + curation only; auto-injecting promoted knowledge into future sessions is the v2 north star, not implemented here. See [gates-and-agents.md](gates-and-agents.md) for the full mechanics.
-
-## On-demand or hyper-auto-terminal: recap — human-readable cycle recap
-
-```
-/hyperclaude:hyper-recap [plan-path|slug]
-```
-
-`hyper-recap` closes a finished cycle with a human-readable recap. Invoked on demand at cycle completion, OR auto-run as `hyper-auto`'s terminal step on a clean composed exit; standalone `hyper-implement-loop` still only recommends it (never auto-runs). Claude-only — no Codex. It writes `.hyperclaude/recaps/<timestamp>[-<slug>].md` (timestamp-only for an empty-slug / no-ASCII cycle): `context: live` when generated in the same session that ran the cycle, `context: artifacts-only` in a fresh session with an explicit "Unrecoverable gaps" note for what can't be recovered. The recap unit is one completed detailed plan / milestone (archived under `.hyperclaude/plans/done/`). See [gates-and-agents.md](gates-and-agents.md) for the full mechanics.
 
 ---
 
