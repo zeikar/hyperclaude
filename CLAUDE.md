@@ -126,4 +126,4 @@ When the user asks to release, run the whole flow end to end — don't stop afte
 - [docs/workflow.md](docs/workflow.md) — research → ship cycle, skip rules, `--resume` semantics.
 - [docs/decisions.md](docs/decisions.md) — non-obvious "why" notes and active deferrals.
 - [docs/measurements.md](docs/measurements.md) — numbers backing a decision that would be costly to re-derive; shared method + gotchas.
-- [docs/development.md](docs/development.md) — local install, tests, full release checklist.
+- [docs/development.md](docs/development.md) — local install, tests, full release checklist, dogfooding gotchas and working rules (plan acceptance, stale `${CLAUDE_PLUGIN_ROOT}`).

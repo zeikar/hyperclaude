@@ -147,7 +147,7 @@ Single-variable: same model, same tools, same read floor, and the 9-token prefix
 | probe, empty `CODEX_HOME` | result |
 |---|---|
 | `codex doctor --json` | `checks["config.load"]` status `ok`, `details.model` `"<default>"` — the literal placeholder, never a resolved name |
-| flagless `codex exec` under the same home | 401 on auth, but the rollout is still written: `turn_context.model` = `gpt-6-astra` |
+| flagless `codex exec` under the same home | 401 on auth, but the rollout is still written: `turn_context.payload.model` = `gpt-6-astra` |
 | `codex debug models` | `gpt-6-astra` at `priority` 1, `visibility: "list"`; `gpt-reserve` at 3 is `hide` |
 
 So the catalog rule (lowest `priority` whose `visibility` is `list`) reproduces what the spawn actually used, and doctor alone cannot. Cost of the pair: doctor **~1s** (1.11s under the empty home, 0.86s under the real one), the catalog **under 0.1s** under either — it answers the same list from a cold empty home that writes no `models_cache.json`, so a warm cache is not what makes it fast.
@@ -248,3 +248,7 @@ A first-window-only rule would have seated Codex against the binding window.
 **Probe shape.** The rate-limits reply arrived in **0.8 s** on 0.154.0 and **0.64 s** on 0.156.1. `app-server` accepts root `-s`/`-a` but ignores them — `config/read` returned sandbox and approval both null for `-s workspace-write -a on-request app-server`, sandbox `workspace-write` for `-c sandbox_mode=workspace-write app-server`, and `read-only` / `never` for `-c sandbox_mode=read-only -c approval_policy=never app-server`.
 
 **Settled:** read usage live over the RPC, never from a rollout; decide on pace across every reported window, not the first window's absolute figure; pin the probe with `-c` overrides, since root `-s`/`-a` never reach `app-server`. At under a second with no model turn, one probe per run costs nothing measurable.
+
+## 2026-12-09 — gpt-6.2-sol needs more review rounds than gpt-6.1-sol
+
+Plan chains: mean **4.32** rounds on 6.2-sol (n=26) against **3.31** on 6.1-sol (n=89), permutation p=0.003. `vs-main` code chains: 3.21 against 2.37, p=0.005. A 6.2 plan chain hit the 10-review cap. Rejected levers (edge-rule, stop on a "send back to design" verdict, recurring-blocker rule) did not hold up when all findings were classified rather than read from headlines, so the plugin is unchanged. Before comparing across dates, take the model from the rollout's `turn_context.payload.model`, and exclude `# (codex failed)` artifacts, which parse as zero findings.
