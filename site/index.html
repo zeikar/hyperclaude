@@ -51,6 +51,21 @@
   <script src="https://cdn.tailwindcss.com"></script>
 
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%234338ca'/%3E%3Ctext x='16' y='23' font-family='monospace' font-size='20' font-weight='bold' text-anchor='middle' fill='white'%3EH%3C/text%3E%3C/svg%3E">
+  <!-- Page views on the published site only, in zeikar.dev's own GA4 property. A browser that once opened zeikar.dev/?internal is tagged so the property's internal-traffic filter drops it. -->
+  <script>
+    if (location.hostname === "zeikar.dev") {
+      var gaScript = document.createElement("script");
+      gaScript.async = true;
+      gaScript.src = "https://www.googletagmanager.com/gtag/js?id=G-TL9N5ZKRN2";
+      document.head.appendChild(gaScript);
+      window.dataLayer = window.dataLayer || [];
+      window.gtag = function () { dataLayer.push(arguments); };
+      gtag("js", new Date());
+      var gaInternal = false;
+      try { gaInternal = localStorage.getItem("ga_internal") === "1"; } catch (e) {}
+      gtag("config", "G-TL9N5ZKRN2", gaInternal ? { traffic_type: "internal" } : {});
+    }
+  </script>
 </head>
 <body class="bg-gray-950 text-gray-100 antialiased">
 
@@ -302,6 +317,8 @@ Codex+Claude  Claude   Codex   Claude(+agents)  Codex      Claude       Codex   
           MIT License
         </a>
       </div>
+      <p>Made by <a href="https://zeikar.dev/"
+           class="text-gray-300 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded transition-colors">Singular Gadget Lab</a></p>
     </div>
   </footer>
 
