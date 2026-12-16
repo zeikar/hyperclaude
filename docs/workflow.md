@@ -87,14 +87,14 @@ Do NOT proceed to implement while Blocker-severity issues are unresolved.
 For each `## Task N:` in the plan, this skill:
 
 1. Dispatches a fresh `implementer` subagent for the task.
-2. Dispatches a general-purpose subagent for **spec compliance review** (does the diff actually match what the plan said?).
-3. Dispatches another general-purpose subagent for **code quality review** (clarity, YAGNI, test quality, severity-tagged issues).
-4. Dispatches the `verifier` agent if tests / build steps are involved.
-5. Marks the task complete and moves on.
+2. Dispatches the `verifier` agent if tests / build steps are involved.
+3. Marks the task complete, commits it, and moves on.
 
-These dispatches — the initial per-task dispatches above and any inline fix-loop re-dispatch — run synchronously (`run_in_background: false`) so each gate blocks on the prior agent's result; see [decisions.md](decisions.md) for why the pin is required.
+After the last task, one general-purpose subagent runs a **spec compliance review** of the whole run against the plan (anything missing, anything unrequested). Code quality is left to the code review that follows — `hyper-code-review`, or the implement-loop's reviewer.
 
-Fix loops happen inline — reviewer ❌ → implementer fixes → re-review, up to 3 rounds per review before the run stops with the open issues. The skill does not pause for user input between tasks; it executes the whole plan. On full completion (all tasks executed + acceptance green) it archives the executed plan to `.hyperclaude/plans/done/`, so a finished plan stops surfacing as the SessionStart "Active plan". Archival means "plan implemented" — it's independent of code-review findings (those are downstream hardening) and applies under `hyper-implement-loop` too.
+These dispatches — the per-task dispatches, the spec review, and any fix re-dispatch — run synchronously (`run_in_background: false`) so each gate blocks on the prior agent's result; see [decisions.md](decisions.md) for why the pin is required.
+
+Fix loops happen inline — verifier FAIL or spec review ❌ → implementer fixes → re-check, up to 3 rounds before the run stops with the open issues. The skill does not pause for user input between tasks; it executes the whole plan. On full completion (all tasks executed + acceptance green) it archives the executed plan to `.hyperclaude/plans/done/`, so a finished plan stops surfacing as the SessionStart "Active plan". Archival means "plan implemented" — it's independent of code-review findings (those are downstream hardening) and applies under `hyper-implement-loop` too.
 
 When to skip the skill: one-step plans (just dispatch `implementer` directly with `run_in_background: false`), tightly-coupled tasks that benefit from shared context, or fast prototyping.
 
@@ -122,7 +122,7 @@ A separate channel, `--review-brief "<text>"`, is accepted on BOTH review modes 
 
 Writes `.hyperclaude/code-reviews/<timestamp>-<slug>.md`. Read findings; fix what matters before shipping.
 
-This is the post-implement gate. The two reviews inside `hyper-implement` catch per-task drift; this one catches cross-task issues.
+This is the post-implement gate. `hyper-implement`'s spec review checks the run against the plan; this one reviews the code itself.
 
 A natural-language code review of your work ("review my code", "review my changes", "check my diff") defaults here, not to Claude Code's built-in `code-review` skill — which is reserved for an explicit `/code-review` or its cloud multi-agent (ultra) review. Pasted snippets, a named file/range, or a PR URL do not route here.
 

@@ -143,11 +143,11 @@ The bridge depends on `codex exec resume`, the `-c sandbox_mode=read-only` overr
 
 ### Fresh subagent per task in `hyper-implement`
 
-Dispatch a new `implementer` per task — never reuse. v0.1 dogfooding (~33 dispatches over an 11-task plan) showed reuse pollutes context with prior diffs and degrades focus; fresh dispatch is free at the SDK level. Two reviews per task: a *general-purpose* spec-compliance review (NOT `verifier`, which runs tests) catches scope drift; a general-purpose quality review catches clarity/YAGNI. The v0.1 cycle caught two real bugs the implementer's self-review missed.
+Dispatch a new `implementer` per task — never reuse. v0.1 dogfooding (~33 dispatches over an 11-task plan) showed reuse pollutes context with prior diffs and degrades focus; fresh dispatch is free at the SDK level. Review is no longer per task: one end-of-run spec review checks the plan (see 2026-12-16 below).
 
 ### Per-task commits on an auto-created feature branch in `hyper-implement`
 
-`hyper-implement` commits once per task that produces file changes (after both reviews pass; a no-change task skips the commit) on a feature branch — `hyper/<slug>` created when the run starts on `main`/`master`, or the user's existing non-default branch left as-is. The **lead** commits, never the `implementer` (commit-free by invariant — "acceptable" is defined by the reviews only the lead orchestrates). Nothing is pushed. Granular history is bisectable and gives per-task rollback; it also makes `hyper-implement-loop`'s `code-review --base main` well-defined (committed tasks + the fixer's uncommitted fix-round on top still diff against `main`). A clean-tree preflight (Step 2.5) hard-stops if `git status --porcelain` is non-empty (`.hyperclaude/` exempt): per-task commits use `git add -A`, so a dirty start would sweep untracked secrets into the first commit. Unconditional, not opt-in.
+`hyper-implement` commits once per task that produces file changes (after the implementer's DONE and any verifier PASS; a no-change task skips the commit) on a feature branch — `hyper/<slug>` created when the run starts on `main`/`master`, or the user's existing non-default branch left as-is. The **lead** commits, never the `implementer` (commit-free by invariant — "acceptable" is defined by the checks only the lead orchestrates). Nothing is pushed. Granular history is bisectable and gives per-task rollback; it also makes `hyper-implement-loop`'s `code-review --base main` well-defined (committed tasks + the fixer's uncommitted fix-round on top still diff against `main`). A clean-tree preflight (Step 2.5) hard-stops if `git status --porcelain` is non-empty (`.hyperclaude/` exempt): per-task commits use `git add -A`, so a dirty start would sweep untracked secrets into the first commit. Unconditional, not opt-in.
 
 ### Slug propagation via filename suffix
 
@@ -393,6 +393,10 @@ Loops were ratcheting changes into machinery nobody asked for. In like-surgeon, 
 ### 2026-12-09 — `hyper-recap` and `hyper-memory` removed; hyper-implement's per-task fix loops capped
 
 The owner did not use either skill. Together they were about 4,000 words of runtime prose (their SKILL.md files plus hyper-auto's recap step), an extraction module, and its tests. `hyper-auto` therefore no longer writes a recap after a clean exit, and the implement-loop no longer recommends one. An unhobbling audit of the plugin's prompt prose (prompted by [Unhobbling agent harnesses](https://claude.dev/blog/unhobbling-agent-harnesses/), 2026-12-08) found that hyper-implement's per-task spec and quality fix loops had no cap. They now stop after 3 fix rounds and hand the open issues to the user. The audit also found that the spec reviewer was told to inspect a `<base>..<head>` range, although the implementer never commits; it is now pointed at the uncommitted diff.
+
+### 2026-12-16 — hyper-implement reviews spec once at the end, not per task; quality review dropped
+
+Per-task spec and quality reviews cost two Claude reviews per task. In an iki run that skipped them (7 tasks), only 1 of Codex's 21 code-review findings was spec-shaped. The code review that follows covers the whole diff, though it blocks only on correctness-class findings (bugs, security, data loss, broken build or tests, regressions, missing behavior) — clarity and naming issues per-task review used to force are now reported, not gated, and standalone runs get that review only when the user runs it. One spec review of `<base>..HEAD` against the plan is kept, because the code review never sees the plan. The same run spent 4 of its 5 review rounds on a fix chain: one rare-case performance finding led the fixer to add a shortcut, then an index in a shared file, then a budget and fallback. So the fixer now treats a cost that only appears at an input limit like a rare failure (a bound or an early stop), and prefers shrinking or reverting an earlier round's code over adding to it.
 
 ---
 

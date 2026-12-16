@@ -1,11 +1,11 @@
 ---
 name: hyper-implement
-description: Use when about to execute a multi-task plan from .hyperclaude/plans/. Also when the user invokes /hyperclaude:hyper-implement. Runs each task in a fresh subagent with spec-compliance and code-quality gates between tasks.
+description: Use when about to execute a multi-task plan from .hyperclaude/plans/. Also when the user invokes /hyperclaude:hyper-implement. Runs each task in a fresh subagent, then one spec-compliance review of the whole run against the plan.
 ---
 
 # hyper-implement
 
-Plan execution gate. Reads a plan, dispatches a fresh subagent per task, runs two reviews (spec compliance, then code quality) before marking each task complete. Uses our own agents (`implementer`, `verifier`) and our own gate skills.
+Plan execution gate. Reads a plan, dispatches a fresh subagent per task and commits each, then runs one spec-compliance review of the whole run against the plan. Code quality is left to the code review that follows (`hyper-code-review`, or the implement-loop's reviewer). Uses our own agents (`implementer`, `verifier`) and our own gate skills.
 
 ## When to use
 
@@ -42,11 +42,11 @@ Read the resolved plan's opening lines. If it begins with a YAML frontmatter blo
 
 Read the plan with the Read tool. Extract every `## Task N: <title>` section with its full text — files-to-create/modify, step-by-step checkboxes, verification commands, commit message.
 
-Track progress in the plan file itself — step 3.5 marks each task's checkboxes `- [x]` as it completes. That file is the only progress record the loop keeps, so it survives context loss.
+Track progress in the plan file itself — step 3.3 marks each task's checkboxes `- [x]` as it completes. That file is the only progress record the loop keeps, so it survives context loss.
 
 ### Step 2.5 — Clean-tree preflight, then create / switch to the feature branch
 
-**Clean-tree preflight (do this first).** Per-task commits use `git add -A` (step 3.6), so the tree must start clean — otherwise unrelated edits or untracked files (including local secrets) land in the first task's commit. Check:
+**Clean-tree preflight (do this first).** Per-task commits use `git add -A` (step 3.4), so the tree must start clean — otherwise unrelated edits or untracked files (including local secrets) land in the first task's commit. Check:
 
 ```bash
 git status --porcelain
@@ -71,41 +71,25 @@ git rev-parse --abbrev-ref HEAD
   (`-c` creates it from the current HEAD; the `||` fallback switches to it if it already exists — a resumed run reuses the same branch.)
 - Already on a non-default branch → stay on it; the user pre-selected it, so commit there without nesting a new branch.
 
-Tell the user which branch per-task commits will land on.
+Tell the user which branch per-task commits will land on, and note the SHA `git rev-parse HEAD` prints as `base` — the Step 4 spec review reads `<base>..HEAD`, and the final report lists it.
 
 ### Step 3 — Per-task loop
 
 For each task in order, with a fresh implementer (never reuse one across tasks):
 
-1. **Implementer.** Dispatch via the Agent tool. Prefer `subagent_type: hyperclaude:implementer`, **`run_in_background: false`** (spec review in Step 3.2 gates on this result). Pick `model:` by task complexity rather than leaving the agent's default — mechanical (1–2 files, exact spec): `haiku`; standard (multi-file, integration): `sonnet`; architectural / judgment-heavy: `opus` — and pass the same tier to the Step 3.2 and 3.3 reviewers (as `general-purpose` subagents they would otherwise inherit the lead's model). The verifier (Step 3.4) keeps its frontmatter default. The prompt includes:
+1. **Implementer.** Dispatch via the Agent tool. Prefer `subagent_type: hyperclaude:implementer`, **`run_in_background: false`** (the commit gates on this result). Pick `model:` by task complexity rather than leaving the agent's default — mechanical (1–2 files, exact spec): `haiku`; standard (multi-file, integration): `sonnet`; architectural / judgment-heavy: `opus`. The prompt includes:
    - The full task text (paste it; do not make the subagent re-read the plan file).
    - Project context: where this fits, recent commits.
    - Global constraints from the plan's preamble (zero deps, sandbox invariant, naming traps, etc.).
-   - Expected report format: status (DONE, or BLOCKED with the reason — e.g. the plan is wrong), files changed, test counts. (No commit SHA — the lead commits in step 6.)
+   - Expected report format: status (DONE, or BLOCKED with the reason — e.g. the plan is wrong), files changed, test counts. (No commit SHA — the lead commits in step 4.)
 
-2. **Spec compliance review.** Once implementer reports DONE, dispatch a fresh **general-purpose** subagent (not the verifier, which runs tests rather than comparing to spec), **`run_in_background: false`** (its verdict gates the fix loop and Step 3.3). Prompt:
-   - The full task text.
-   - The implementer's report (verbatim).
-   - Where the change is: uncommitted in the working tree (`git status`, `git diff HEAD`, plus the untracked files `git status` lists). The task started from a clean tree, so that is exactly this task's work.
-   - Instruction: read the actual code; don't trust the report. Look for missing requirements and unrequested extras.
-   - Expected outcome: ✅ compliant, or ❌ with specific file:line issues.
+   Keep each DONE report verbatim for the Step 4 spec review.
 
-   If issues found → re-dispatch the implementer with the fix list, **`run_in_background: false`** (synchronous so re-review sees the fixed tree) → re-review, until ✅ — at most 3 fix rounds. Issues still open after the third → stop the run with the task uncommitted and report them; a re-run needs that work committed, stashed, or discarded first (the clean-tree preflight).
+2. **Verifier — when tests or build steps changed.** If the task added or modified test files (`tests/**`, `*.test.*`, `*.spec.*`) or build/CI configuration (`package.json` scripts, smoke script, CI workflow), dispatch `subagent_type: hyperclaude:verifier`, **`run_in_background: false`** (its PASS/FAIL gates the commit). Verifier runs the project's tests, build, and lint and reports PASS / PARTIAL / FAIL with verbatim output. On FAIL, re-dispatch the implementer with the verifier's output and verify again — at most 3 rounds, then stop with the task uncommitted and report it; a re-run needs that work committed, stashed, or discarded first (the clean-tree preflight).
 
-3. **Code quality review.** After spec ✅, dispatch another fresh general-purpose subagent, **`run_in_background: false`** (its approval gates the commit in Step 3.6). Focus on:
-   - Clarity (names, decomposition, file responsibility).
-   - Test quality (do tests verify behavior, not types?).
-   - YAGNI (any unrequested abstractions or features?).
-   - Consistency with existing codebase style.
-   - Severity-tagged issues: Critical / Important / Minor.
+3. **Mark the task's step checkboxes as `- [x]` in the plan file.** Use the Edit tool to convert every `- [ ]` inside the current `## Task N: <title>` block to `- [x]`, leaving other tasks' boxes alone. Do this before the commit so the progress record lands first.
 
-   Point it at the change the same way as Step 3.2. Fix and re-review until the reviewer approves (Minor-only is acceptable; Critical/Important must be fixed), with the same 3-round cap and stop as Step 3.2.
-
-4. **Verifier — when tests or build steps changed.** If the task added or modified test files (`tests/**`, `*.test.*`, `*.spec.*`) or build/CI configuration (`package.json` scripts, smoke script, CI workflow), dispatch `subagent_type: hyperclaude:verifier`, **`run_in_background: false`** (its PASS/FAIL gates the commit). Verifier runs the project's tests, build, and lint and reports PASS / PARTIAL / FAIL with verbatim output. Skip it when the task didn't touch tests or build inputs — the spec/quality reviews already cover code correctness.
-
-5. **Mark the task's step checkboxes as `- [x]` in the plan file.** After both reviews approve, use the Edit tool to convert every `- [ ]` inside the current `## Task N: <title>` block to `- [x]`, leaving other tasks' boxes alone. Do this before the commit so the progress record lands first.
-
-6. **Commit the task (the lead commits — never the implementer).** Only after spec ✅ + quality ✅ (+ verifier PASS when it ran):
+4. **Commit the task (the lead commits — never the implementer).** After the implementer's DONE (+ verifier PASS when it ran):
 
    Stage, then check whether anything was staged, then commit only if so:
 
@@ -115,16 +99,24 @@ For each task in order, with a fresh implementer (never reuse one across tasks):
    ```
 
    - **Message:** the task block's **Commit message** line. If the block has none, synthesize a conventional-commits subject from the task title.
-   - **`git add -A` is safe here** because each task starts from the clean tree the preflight guaranteed, so the whole diff is this task's work (implementer + fix-loop edits); `.hyperclaude/` is gitignored, so plan-file checkbox edits and run artifacts never sweep in.
+   - **`git add -A` is safe here** because each task starts from the clean tree the preflight guaranteed, so the whole diff is this task's work; `.hyperclaude/` is gitignored, so plan-file checkbox edits and run artifacts never sweep in.
    - **Nothing staged** (`git diff --cached --quiet` exits 0 → no diff, e.g. a pure-verification task) → skip the commit, note "Task N: no file changes — no commit" in the run summary, continue.
    - Record the resulting commit SHA (`git rev-parse HEAD`) for the final summary.
 
-7. **Move on to the next task.**
+5. **Move on to the next task.**
 
 ### Step 4 — Final pass
 
 After all tasks:
 
+- **Spec compliance review of the whole run.** Dispatch a fresh **general-purpose** subagent, **`run_in_background: false`** (its verdict gates the acceptance run). Prompt:
+  - The plan's full text (preamble and every task block).
+  - The implementer reports from Step 3.1, verbatim, labelled by task.
+  - Where the change is: `git diff <base>..HEAD` and `git log --oneline <base>..HEAD` — this run's work. On a re-run of the same plan, tasks done by an earlier run predate `base`; check those in the code itself rather than calling them missing.
+  - Instruction: read the actual code; don't trust the reports. Look for plan requirements that are missing or only partly done, and for unrequested extras. Code quality is out of scope — the code review after this run covers it.
+  - Expected outcome: ✅ compliant, or ❌ with issues, each naming its task and `file:line`.
+
+  If issues are found → dispatch a fresh implementer (**`run_in_background: false`**) with the issue list, the cited tasks' text, and the plan preamble's global constraints; run the verifier as in step 3.2 when the fix touches tests or build inputs; commit the work as `fix: address spec review` the same way as step 3.4; re-review — at most 3 fix rounds. Issues still open after the third → stop and report them. A stop mid-round (BLOCKED, verifier cap) leaves that round uncommitted; a re-run needs it committed, stashed, or discarded first.
 - Run the final acceptance — the plan's own, else the project's full test suite — and confirm 0 failures.
 - If `/hyperclaude:hyper-code-review` is available, run it for a Codex-side review of the entire diff. Useful catch for cross-task issues.
 - **Archive the plan** once every task block was executed (committed or skipped as no-change) and the final acceptance passed. This marks the plan implemented: it does not wait on the optional code-review's findings, and it does not count checkboxes (audit / no-op tasks never get a `- [x]`). It applies when `hyper-implement-loop` runs this skill too. Archive only a direct child of `.hyperclaude/plans/`; a plan passed from anywhere else stays in place. Use a plain `mv` (`.hyperclaude/` is gitignored, so `git mv` fails):
@@ -141,7 +133,7 @@ After all tasks:
   ```
 
   Skip the archive on any early stop before completion (BLOCKED, ambiguity, a fix-loop cap, red acceptance) so a re-run can pick the plan up. Only `plans/` is archived; `research/` and `*-reviews/` stay put (`--resume` depends on prior review artifacts).
-- Report the feature branch name, the per-task commit SHAs (and any "no file changes" skips), and the archived plan path.
+- Report the feature branch name, `base`, the per-task commit SHAs (and any "no file changes" skips), any `fix: address spec review` commits, and the archived plan path.
 
 ## Rules
 

@@ -60,7 +60,7 @@ Invoke the existing `hyper-implement` skill on the resolved plan path.
 
 **If `hyper-implement` fails or aborts** (no usable implementation): nothing has been spawned yet, so there is no agent state to account for — STOP, surfacing the `hyper-implement` failure verbatim. The partial working tree is left as-is for manual triage.
 
-The loop begins after `hyper-implement` finishes its task loop + final acceptance (smoke/tests).
+The loop begins after `hyper-implement` finishes its task loop, spec review, and final acceptance (smoke/tests).
 
 ### Step 3 — Code-review iteration 1 (fresh)
 
